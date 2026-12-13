@@ -1,0 +1,8 @@
+{
+  "name": "VCP Edge — Local Stock Scanner & Backtest Dashboard",
+  "short_name": "VCP Edge",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f9f7",
+  "theme_color": "#0f5c41"
+}

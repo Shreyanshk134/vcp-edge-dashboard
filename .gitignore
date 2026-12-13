@@ -1,0 +1,36 @@
+# Local SQLite database & user settings (contains Telegram/Fyers tokens & trade journal!)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python virtual environments & bytecode
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Environment variables & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Personal broker tradebooks & exports
+tradebooks/
+*.csv
+!tests/fixtures/*.csv
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

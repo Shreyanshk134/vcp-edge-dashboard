@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VCP Edge — Local Stock Scanner & Backtest Dashboard</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" onclick="switchView('scanner')">
+        <div class="brand-logo">V</div>
+        <div>
+          <div class="brand-title">VCP Edge <span id="modeBadge" class="badge b-amber" style="font-size:10px;">Loading</span></div>
+          <div class="brand-sub" id="lastUpdateText">Local PC Scanner · NSE</div>
+        </div>
+      </div>
+
+      <div class="global-search">
+        <span class="search-icon">🔍</span>
+        <input id="globalSearchInput" type="text" placeholder="Search any company or NSE symbol (e.g. HAL, TRENT, BSE)..." autocomplete="off" />
+        <div id="searchDropdown" class="search-dropdown"></div>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn btn-primary" id="btnUpdateLive" onclick="triggerLiveUpdate()">🔄 Update Data Now</button>
+        <button class="btn btn-sm" onclick="openSchedulerModal()" id="btnSched">⏰ Auto: 16:05</button>
+        <button class="btn btn-sm" onclick="toggleTheme()" title="Toggle Dark Mode">🌓</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PROGRESS STRIP -->
+  <div id="updateBanner" class="update-banner">
+    <div class="update-banner-inner">
+      <strong id="updateMsg">Syncing NSE data...</strong>
+      <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+      <span id="updateCounter" style="font-size:12px; color:var(--text-muted);"></span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main class="container">
+    <!-- NAV PILLS -->
+    <nav class="nav-pills">
+      <button class="nav-pill active" data-view="scanner" onclick="switchView('scanner')">🔎 Stock scanner</button>
+      <button class="nav-pill" data-view="backtest" onclick="switchView('backtest')">🧪 VCP Backtest</button>
+      <button class="nav-pill" data-view="forward" onclick="switchView('forward')">🎯 Forward Test</button>
+      <button class="nav-pill" data-view="journal" onclick="switchView('journal')">📒 Trade journal</button>
+      <button class="nav-pill" data-view="alerts" onclick="switchView('alerts')">🔔 My alerts</button>
+      <button class="nav-pill" data-view="lockins" onclick="switchView('lockins')">🔒 Upcoming lock-ins</button>
+      <button class="nav-pill" data-view="ipos" onclick="switchView('ipos')">🆕 Upcoming IPOs</button>
+      <button class="nav-pill" data-view="esm" onclick="switchView('esm')">🚨 ESM Radar</button>
+    </nav>
+
+    <!-- ==================== 1. STOCK SCANNER ==================== -->
+    <section id="view-scanner" class="view-section active">
+      <div class="card">
+        <div class="card-title">
+          <span>Stock scanner & VCP pipeline</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="openAddStockModal()">+ Add NSE Stock</button>
+            <button class="btn btn-sm" onclick="syncFullNSE()">🌐 Sync 400+ NSE List</button>
+          </div>
+        </div>
+        <p class="card-sub" id="scannerSubtitle">Prices as of latest local close · Minervini Stage 1–4, VCP contractions, RS 1–99 & pullbacks.</p>
+
+        <!-- Market Breadth -->
+        <div class="breadth-grid" id="breadthGrid"></div>
+
+        <!-- VCP Stage Pipeline (BananaPatterns Inspired) -->
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px;">
+          <span style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">VCP Pipeline:</span>
+          <button class="btn btn-sm" onclick="quickFilterVCP('Breakout')">🚀 Breakout <span id="pipeBreakout" class="badge b-green">0</span></button>
+          <button class="btn btn-sm" onclick="quickFilterVCP('Pivot Ready')">🎯 Pivot Ready <span id="pipeReady" class="badge b-amber">0</span></button>
+          <button class="btn btn-sm" onclick="quickFilterVCP('Forming')">🌀 Forming <span id="pipeForming" class="badge b-blue">0</span></button>
+          <button class="btn btn-sm" onclick="quickFilterVCP('Climbing')">📈 Climbing <span id="pipeClimbing" class="badge b-purple">0</span></button>
+          <span style="margin-left:auto; font-size:12px; color:var(--text-muted);" id="stageSummaryText"></span>
+        </div>
+
+        <!-- Sub-tabs: Stocks | Sectors & Industries | Chart Grid -->
+        <div class="subtabs">
+          <button class="subtab active" data-sub="stocks" onclick="switchScannerSub('stocks')">Stocks</button>
+          <button class="subtab" data-sub="sectors" onclick="switchScannerSub('sectors')">Sectors & industries</button>
+          <button class="subtab" data-sub="charts" onclick="switchScannerSub('charts')">Chart grid</button>
+        </div>
+
+        <!-- Screens Panel -->
+        <div id="screensPanel">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:13px;">SCREENS — Pick a screen to filter</strong>
+            <button class="btn btn-sm btn-primary" id="btnAllStocks" onclick="selectScreen('all')">All stocks (<span id="cntAll">0</span>)</button>
+          </div>
+
+          <div class="screen-cat">
+            <div class="screen-cat-hdr cat-vcp">BASES & VCP</div>
+            <div class="screen-grid">
+              <div class="screen-chip" data-screen="vcp_all" onclick="selectScreen('vcp_all')"><span>VCP: All tightening bases</span><span class="chip-cnt" id="cnt_vcp_all">0</span></div>
+              <div class="screen-chip" data-screen="vcp_pivot_ready" onclick="selectScreen('vcp_pivot_ready')"><span>VCP: Pivot Ready (&lt;3.5%)</span><span class="chip-cnt" id="cnt_vcp_pivot_ready">0</span></div>
+              <div class="screen-chip" data-screen="vcp_breakout" onclick="selectScreen('vcp_breakout')"><span>VCP: Fresh Breakout</span><span class="chip-cnt" id="cnt_vcp_breakout">0</span></div>
+              <div class="screen-chip" data-screen="tight_base" onclick="selectScreen('tight_base')"><span>Tight 10-day base</span><span class="chip-cnt" id="cnt_tight_base">0</span></div>
+              <div class="screen-chip" data-screen="ipo_base" onclick="selectScreen('ipo_base')"><span>IPO base</span><span class="chip-cnt" id="cnt_ipo_base">0</span></div>
+            </div>
+          </div>
+
+          <div class="screen-cat">
+            <div class="screen-cat-hdr cat-trend">TREND & STAGE</div>
+            <div class="screen-grid">
+              <div class="screen-chip" data-screen="stage2_trend" onclick="selectScreen('stage2_trend')"><span>Stage 2 trend (7 checks)</span><span class="chip-cnt" id="cnt_stage2_trend">0</span></div>
+              <div class="screen-chip" data-screen="emas_stacked" onclick="selectScreen('emas_stacked')"><span>EMAs stacked (9&gt;21&gt;50&gt;200)</span><span class="chip-cnt" id="cnt_emas_stacked">0</span></div>
+              <div class="screen-chip" data-screen="early_uptrend" onclick="selectScreen('early_uptrend')"><span>Early uptrend (Stage 1→2)</span><span class="chip-cnt" id="cnt_early_uptrend">0</span></div>
+              <div class="screen-chip" data-screen="rs_leaders" onclick="selectScreen('rs_leaders')"><span>RS leaders (RS ≥ 80)</span><span class="chip-cnt" id="cnt_rs_leaders">0</span></div>
+              <div class="screen-chip" data-screen="ema10_cross_20" onclick="selectScreen('ema10_cross_20')"><span>10 EMA crossed above 20 EMA</span><span class="chip-cnt" id="cnt_ema10_cross_20">0</span></div>
+            </div>
+          </div>
+
+          <div class="screen-cat">
+            <div class="screen-cat-hdr cat-breakout">BREAKOUTS</div>
+            <div class="screen-grid">
+              <div class="screen-chip" data-screen="near_52w_high" onclick="selectScreen('near_52w_high')"><span>Near 52-week high (&lt;5%)</span><span class="chip-cnt" id="cnt_near_52w_high">0</span></div>
+              <div class="screen-chip" data-screen="high_52w_vol" onclick="selectScreen('high_52w_vol')"><span>52-week high on volume</span><span class="chip-cnt" id="cnt_high_52w_vol">0</span></div>
+              <div class="screen-chip" data-screen="multi_year_breakout" onclick="selectScreen('multi_year_breakout')"><span>Multi-year breakout</span><span class="chip-cnt" id="cnt_multi_year_breakout">0</span></div>
+              <div class="screen-chip" data-screen="volume_expansion" onclick="selectScreen('volume_expansion')"><span>Volume expansion (2×+)</span><span class="chip-cnt" id="cnt_volume_expansion">0</span></div>
+              <div class="screen-chip" data-screen="strong_near_pivot" onclick="selectScreen('strong_near_pivot')"><span>Strong, near the pivot</span><span class="chip-cnt" id="cnt_strong_near_pivot">0</span></div>
+              <div class="screen-chip" data-screen="results_drift" onclick="selectScreen('results_drift')"><span>Results drift / EP (PEAD)</span><span class="chip-cnt" id="cnt_results_drift">0</span></div>
+            </div>
+          </div>
+
+          <div class="screen-cat">
+            <div class="screen-cat-hdr cat-pullback">PULLBACKS</div>
+            <div class="screen-grid">
+              <div class="screen-chip" data-screen="kiss_9ema" onclick="selectScreen('kiss_9ema')"><span>Kiss and fly: 9 EMA</span><span class="chip-cnt" id="cnt_kiss_9ema">0</span></div>
+              <div class="screen-chip" data-screen="kiss_21ema" onclick="selectScreen('kiss_21ema')"><span>Kiss and fly: 21 EMA</span><span class="chip-cnt" id="cnt_kiss_21ema">0</span></div>
+              <div class="screen-chip" data-screen="leader_dipped" onclick="selectScreen('leader_dipped')"><span>Leader that just dipped</span><span class="chip-cnt" id="cnt_leader_dipped">0</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW A: STOCKS TABLE -->
+      <div id="sub-stocks" class="card">
+        <div class="filter-bar">
+          <label>Stage
+            <select id="fltStage" onchange="loadScannerStocks()">
+              <option value="all">All Stages</option>
+              <option value="2">Stage 2 (Uptrend)</option>
+              <option value="1">Stage 1 (Basing / Early)</option>
+              <option value="3">Stage 3 (Distribution)</option>
+              <option value="4">Stage 4 (Downtrend)</option>
+            </select>
+          </label>
+          <label>VCP Stage
+            <select id="fltVcpStage" onchange="loadScannerStocks()">
+              <option value="all">Any</option>
+              <option value="Breakout">Breakout</option>
+              <option value="Pivot Ready">Pivot Ready</option>
+              <option value="Forming">Forming</option>
+              <option value="Climbing">Climbing</option>
+            </select>
+          </label>
+          <label>Min Turnover (₹ Cr/day)
+            <select id="fltTurnover" onchange="loadScannerStocks()">
+              <option value="0">Any</option>
+              <option value="0.1">₹10 lakh+</option>
+              <option value="1">₹1 Cr+</option>
+              <option value="5">₹5 Cr+</option>
+              <option value="20">₹20 Cr+</option>
+            </select>
+          </label>
+          <label>Min RS Rating
+            <input id="fltMinRs" type="number" value="0" min="0" max="99" style="width:76px;" onchange="loadScannerStocks()" />
+          </label>
+          <label>Sort By
+            <select id="fltSort" onchange="loadScannerStocks()">
+              <option value="vcp_score">VCP Score</option>
+              <option value="rs_rating">RS Rating</option>
+              <option value="pct_to_pivot">Closest to Pivot</option>
+              <option value="change_pct">1D Change %</option>
+              <option value="vol_ratio">Volume Ratio</option>
+              <option value="turnover_cr">Turnover (₹ Cr)</option>
+            </select>
+          </label>
+          <label style="flex:1; min-width:160px;">Filter Symbol / Sector
+            <input id="fltQuery" type="text" placeholder="Type to filter..." oninput="loadScannerStocks()" />
+          </label>
+          <button class="btn btn-sm" style="margin-top:16px;" onclick="copySymbols()">📋 Copy Symbols</button>
+          <button class="btn btn-sm" style="margin-top:16px;" onclick="resetFilters()">↺ Reset</button>
+        </div>
+
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:8px;" id="stockResultMeta">Showing 0 stocks</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Stock</th>
+                <th>Close (₹)</th>
+                <th>1D %</th>
+                <th>RS</th>
+                <th>Stage</th>
+                <th>VCP Setup & Contractions</th>
+                <th>Pivot / Dist</th>
+                <th>ATR5/50 · VolDry</th>
+                <th>Vol ×</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="stocksTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW B: SECTORS & INDUSTRIES -->
+      <div id="sub-sectors" class="card" style="display:none;">
+        <div class="card-title">Sectors & Industries Relative Strength</div>
+        <p class="card-sub">Click any sector to filter its stocks in the scanner. Sorted by combined RS & Breadth Strength.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Sector</th>
+                <th>Stocks</th>
+                <th>Strength</th>
+                <th>Median RS</th>
+                <th>Above 50 SMA</th>
+                <th>VCPs</th>
+                <th>1W %</th>
+                <th>1M %</th>
+                <th>3M %</th>
+                <th>Strongest RS Leaders</th>
+              </tr>
+            </thead>
+            <tbody id="sectorsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW C: CHART GRID -->
+      <div id="sub-charts" class="card" style="display:none;">
+        <div class="card-title">
+          <span>Interactive Chart Grid</span>
+          <span style="font-size:12.5px; color:var(--text-muted);">Showing top 12 stocks from active screen with 21 EMA, 50 SMA & VCP Pivot line</span>
+        </div>
+        <div id="chartGridContainer" class="chart-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. VCP BACKTEST (BANANAPATTERNS STYLE) ==================== -->
+    <section id="view-backtest" class="view-section">
+      <div class="bt-layout">
+        <div class="card">
+          <div class="card-title">Backtest Rules</div>
+          <p class="card-sub">Replays historical setups without look-ahead bias — BananaPatterns style.</p>
+
+          <div class="bt-form-group">
+            <label>Screen / Strategy</label>
+            <select id="btScreen">
+              <option value="vcp_breakout">VCP Breakout (Contraction + Pivot + Vol)</option>
+              <option value="high_52w_breakout">52-Week High Breakout (Stage 2)</option>
+              <option value="stage2_breakout">Stage 2 Base Breakout (45D Pivot)</option>
+              <option value="ema21_pullback">21 EMA Kiss & Fly Pullback</option>
+            </select>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Start Date (optional)</label>
+              <input id="btStart" type="date" />
+            </div>
+            <div class="bt-form-group">
+              <label>End Date (optional)</label>
+              <input id="btEnd" type="date" />
+            </div>
+          </div>
+          <div class="bt-form-group">
+            <label>Entry Rule</label>
+            <select id="btEntryMode">
+              <option value="at_pivot">As it breaks out (at pivot / gap open)</option>
+              <option value="next_open">Next morning's open (after close &gt; pivot)</option>
+            </select>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Initial Stop (%)</label>
+              <input id="btStopPct" type="number" value="7.0" step="0.5" min="1" max="30" />
+            </div>
+            <div class="bt-form-group">
+              <label>Stop Reference</label>
+              <select id="btStopRef">
+                <option value="entry">Entry price</option>
+                <option value="pivot">Base pivot</option>
+                <option value="breakout_close">Breakout-day close</option>
+              </select>
+            </div>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Trailing Exit Line</label>
+              <select id="btTrailMa">
+                <option value="EMA21">Close below 21 EMA</option>
+                <option value="EMA10">Close below 10 EMA</option>
+                <option value="EMA9">Close below 9 EMA</option>
+                <option value="EMA20">Close below 20 EMA</option>
+                <option value="SMA50">Close below 50 SMA</option>
+                <option value="EMA50">Close below 50 EMA</option>
+                <option value="SMA150">Close below 150 SMA</option>
+                <option value="STOP_ONLY">Initial stop only</option>
+              </select>
+            </div>
+            <div class="bt-form-group">
+              <label>Exit Execution</label>
+              <select id="btExitTiming">
+                <option value="next_open">Next day's open</option>
+                <option value="same_close">Same day's close</option>
+              </select>
+            </div>
+          </div>
+
+          <hr style="border:none; border-top:1px solid var(--border); margin:12px 0;" />
+          <div style="font-size:12px; font-weight:700; margin-bottom:8px; color:var(--primary);">ACCOUNT & SIZING</div>
+
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Capital (₹)</label>
+              <input id="btCapital" type="number" value="500000" step="50000" />
+            </div>
+            <div class="bt-form-group">
+              <label>Max Positions</label>
+              <input id="btMaxPos" type="number" value="8" min="1" max="20" />
+            </div>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Sizing Method</label>
+              <select id="btSizing">
+                <option value="by_risk">By Risk (% per trade)</option>
+                <option value="equal_money">Equal Money</option>
+              </select>
+            </div>
+            <div class="bt-form-group">
+              <label>Risk / Trade (%)</label>
+              <input id="btRiskPct" type="number" value="1.5" step="0.25" min="0.25" max="10" />
+            </div>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Max Cap / Stock (%)</label>
+              <input id="btCapPct" type="number" value="25" min="5" max="100" />
+            </div>
+            <div class="bt-form-group">
+              <label>Costs + Slippage (%)</label>
+              <input id="btCostPct" type="number" value="0.15" step="0.05" min="0" max="2" />
+            </div>
+          </div>
+          <div class="bt-row-2">
+            <div class="bt-form-group">
+              <label>Min RS Rating</label>
+              <input id="btMinRs" type="number" value="70" min="1" max="99" />
+            </div>
+            <div class="bt-form-group">
+              <label>Min Breakout Vol (×)</label>
+              <input id="btMinVol" type="number" value="1.4" step="0.1" min="0.5" max="5" />
+            </div>
+          </div>
+
+          <button class="btn btn-primary" style="width:100%; justify-content:center; padding:11px;" id="btnRunBt" onclick="runBacktest()">▶ Run VCP Backtest</button>
+        </div>
+
+        <div>
+          <div class="card">
+            <div class="card-title">
+              <span>Backtest Performance</span>
+              <span id="btPeriodBadge" class="badge b-gray">Ready</span>
+            </div>
+            <div class="breadth-grid" id="btKpiGrid">
+              <div class="breadth-box"><div class="breadth-val">—</div><div class="breadth-lbl">Click Run Backtest</div></div>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">
+              <span style="color:#0f5c41; font-weight:700;">■ Portfolio Equity (₹)</span> &nbsp;&nbsp;
+              <span style="color:#94a3b8; font-weight:700;">■ Nifty 50 Benchmark (Normalized)</span>
+            </div>
+            <div id="btEquityChart" style="height:290px; width:100%;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Executed Trades Log (<span id="btTradeCount">0</span>)</div>
+            <div class="table-wrap" style="max-height:420px; overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Stock</th>
+                    <th>RS</th>
+                    <th>Entry Date</th>
+                    <th>Entry ₹</th>
+                    <th>Exit Date</th>
+                    <th>Exit ₹</th>
+                    <th>Qty</th>
+                    <th>P&amp;L (₹)</th>
+                    <th>Return %</th>
+                    <th>R</th>
+                    <th>Days</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="btTradesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. FORWARD TEST (PAPER TRACKER) ==================== -->
+    <section id="view-forward" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>VCP Forward Test & Live Signal Tracker</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" onclick="syncForwardNow()">🔄 Sync MTM & Auto-Enroll</button>
+          </div>
+        </div>
+        <p class="card-sub">Automatically logs fresh VCP breakouts on every daily update and tracks live MTM P&L, R-multiple, MFE/MAE, and automatic stop/trailing-EMA exits.</p>
+
+        <div class="breadth-grid" id="ftKpiGrid"></div>
+
+        <!-- Config Bar -->
+        <div class="filter-bar">
+          <label style="flex-direction:row; align-items:center; gap:6px; margin-top:14px;">
+            <input type="checkbox" id="ftAutoEnroll" checked /> Auto-enroll new Stage 2 VCP Breakouts
+          </label>
+          <label>Capital / Trade (₹)
+            <input type="number" id="ftCap" value="100000" style="width:120px;" />
+          </label>
+          <label>Default Stop (%)
+            <input type="number" id="ftStop" value="7.0" step="0.5" style="width:80px;" />
+          </label>
+          <label>Trailing Exit
+            <select id="ftTrailMa">
+              <option value="EMA21">21 EMA</option>
+              <option value="EMA10">10 EMA</option>
+              <option value="SMA50">50 SMA</option>
+              <option value="STOP_ONLY">Stop Only</option>
+            </select>
+          </label>
+          <button class="btn btn-sm" style="margin-top:16px;" onclick="saveForwardConfig()">💾 Save Rules</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Strategy</th>
+                <th>Status</th>
+                <th>Entry Date</th>
+                <th>Entry ₹</th>
+                <th>Current / Exit ₹</th>
+                <th>Stop ₹</th>
+                <th>Trail</th>
+                <th>P&amp;L (₹ / %)</th>
+                <th>R-Mult</th>
+                <th>MFE / MAE</th>
+                <th>Days</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="ftTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. TRADE JOURNAL ==================== -->
+    <section id="view-journal" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>Trade Journal</span>
+          <button class="btn btn-sm btn-primary" onclick="openAddJournalModal()">+ Add Trade Manually</button>
+        </div>
+        <p class="card-sub">Upload your Zerodha Kite, Fyers, Upstox, or generic CSV tradebook to auto-match round-trip trades and audit setup performance.</p>
+
+        <div class="breadth-grid" id="journalKpiGrid"></div>
+
+        <div class="dropzone" onclick="document.getElementById('csvFileInput').click()">
+          <div style="font-size:24px; margin-bottom:6px;">📤</div>
+          <strong>Upload Broker Tradebook (CSV)</strong>
+          <div style="font-size:12.5px; color:var(--text-muted); margin-top:4px;">Supports Zerodha Kite, Fyers, Upstox & generic CSVs (Symbol, Type/Buy-Sell, Qty, Price, Date). Processed 100% locally on your PC.</div>
+          <input type="file" id="csvFileInput" accept=".csv" style="display:none;" onchange="uploadTradebookCsv(this)" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Logged Trades</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Side</th>
+                <th>Entry</th>
+                <th>Exit</th>
+                <th>Qty</th>
+                <th>P&amp;L (₹)</th>
+                <th>P&amp;L %</th>
+                <th>Setup</th>
+                <th>Emotion</th>
+                <th>Mistake</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="journalTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. MY ALERTS (12 TELEGRAM ALERTS) ==================== -->
+    <section id="view-alerts" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>My Alerts — 12 Real-Time Telegram Alert Types</span>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-sm" onclick="testTelegram()">📨 Send Test Telegram</button>
+            <button class="btn btn-sm btn-primary" onclick="checkAlertsNow()">⚡ Check Watchlist Now</button>
+          </div>
+        </div>
+        <p class="card-sub">Runs locally during market hours (9:15 AM – 3:30 PM IST) and after daily updates. Link your Telegram Bot & optional Fyers API for instant alerts.</p>
+
+        <div class="filter-bar">
+          <label style="flex:1; min-width:220px;">Telegram Bot Token (from @BotFather)
+            <input id="alBotToken" type="password" placeholder="123456789:ABC..." />
+          </label>
+          <label style="min-width:160px;">Telegram Chat ID
+            <input id="alChatId" type="text" placeholder="e.g. 987654321" />
+          </label>
+          <label style="min-width:170px;">Fyers App ID (optional live feed)
+            <input id="alFyersId" type="text" placeholder="Optional" />
+          </label>
+          <label style="min-width:170px;">Fyers Access Token (optional)
+            <input id="alFyersTok" type="password" placeholder="Optional" />
+          </label>
+          <label style="flex-direction:row; align-items:center; gap:6px; margin-top:16px;">
+            <input type="checkbox" id="alPaused" /> Pause Alerts
+          </label>
+          <button class="btn btn-primary btn-sm" style="margin-top:16px;" onclick="saveAlertsConfig()">💾 Save Alert Settings</button>
+        </div>
+
+        <h4 style="margin:12px 0 4px;">Select Alert Types (<span id="selectedAlertCnt">0</span> of 12 active)</h4>
+        <div id="alertsGrid" class="alerts-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Alert Watchlist (<span id="wlCount">0</span> stocks)</span>
+          <div style="display:flex; gap:6px;">
+            <input id="wlAddInput" class="form-input" placeholder="Add symbol (e.g. HAL)" style="width:170px;" />
+            <button class="btn btn-sm btn-primary" onclick="addWatchlistFromInput()">+ Add</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Symbol</th><th>Company</th><th>Close ₹</th><th>1D %</th><th>RS</th><th>VCP Stage</th><th></th></tr>
+            </thead>
+            <tbody id="wlTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Recent Triggered Alerts</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Symbol</th><th>Type</th><th>Message</th><th>Telegram</th></tr></thead>
+            <tbody id="alertLogsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6. UPCOMING LOCK-INS ==================== -->
+    <section id="view-lockins" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>Upcoming IPO Lock-in Expiries</span>
+          <button class="btn btn-sm btn-primary" onclick="openAddLockinModal()">+ Add Lock-in</button>
+        </div>
+        <p class="card-sub">Track Anchor (30D/90D) and Pre-IPO investor lock-in expiry dates to spot upcoming supply.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Company</th><th>Board</th><th>Unlock Date</th><th>Type</th><th>% of Co.</th><th>Value (₹ Cr)</th><th>Days of Vol</th><th>vs Issue %</th><th></th></tr>
+            </thead>
+            <tbody id="lockinsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 7. UPCOMING IPOS ==================== -->
+    <section id="view-ipos" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>Upcoming IPOs & DRHP Pipeline</span>
+          <button class="btn btn-sm btn-primary" onclick="openAddIpoModal()">+ Add IPO / DRHP</button>
+        </div>
+        <p class="card-sub">Monitor Mainboard & SME IPO calendars, subscription status, and DRHP filings.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Company</th><th>Board</th><th>Status</th><th>Dates</th><th>Price Band</th><th>Issue Size</th><th>Sub (×)</th><th>DRHP Date</th><th>Notes</th><th></th></tr>
+            </thead>
+            <tbody id="iposTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 8. ESM RADAR ==================== -->
+    <section id="view-esm" class="view-section">
+      <div class="card">
+        <div class="card-title">
+          <span>ESM Radar (Enhanced Surveillance Measure)</span>
+          <button class="btn btn-sm btn-primary" onclick="openAddEsmModal()">+ Add ESM Stock</button>
+        </div>
+        <p class="card-sub">Track Stage I / Stage II ESM stocks and upcoming exit candidates.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Symbol</th><th>Company</th><th>Exchange</th><th>ESM Stage</th><th>Radar Call</th><th>Entry Date</th><th>Review Date</th><th>Notes</th><th></th></tr>
+            </thead>
+            <tbody id="esmTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== STOCK DETAIL & CHART MODAL ==================== -->
+  <div id="stockModal" class="modal-overlay" onclick="if(event.target===this) closeStockModal()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+        <div>
+          <h2 id="mTitle" style="margin:0; font-size:21px;">SYMBOL</h2>
+          <div id="mSub" style="font-size:13px; color:var(--text-muted);"></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-sm" id="mBtnWatchlist" onclick="toggleModalWatchlist()">☆ Watchlist</button>
+          <button class="btn btn-sm btn-primary" onclick="enrollModalForwardTest()">🎯 Start Forward Test</button>
+          <a id="mLinkTV" target="_blank" class="btn btn-sm" style="text-decoration:none;">📈 TradingView ↗</a>
+          <a id="mLinkScreener" target="_blank" class="btn btn-sm" style="text-decoration:none;">📊 Screener.in ↗</a>
+          <button class="btn btn-sm" onclick="closeStockModal()">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-grid">
+        <div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">
+            <span style="color:#f59e0b; font-weight:700;">— 9 EMA</span> &nbsp;
+            <span style="color:#3b82f6; font-weight:700;">— 21 EMA</span> &nbsp;
+            <span style="color:#10b981; font-weight:700;">— 50 SMA</span> &nbsp;
+            <span style="color:#ef4444; font-weight:700;">— 200 SMA</span> &nbsp;
+            <span style="color:#8b5cf6; font-weight:700;">--- VCP Pivot</span>
+          </div>
+          <div id="modalChart" style="height:370px; width:100%; border:1px solid var(--border); border-radius:10px; overflow:hidden;"></div>
+
+          <!-- Built-in Position Size & Risk Calculator -->
+          <div class="card" style="margin-top:12px; margin-bottom:0; padding:12px 14px;">
+            <strong style="font-size:13px;">⚖️ Position Size & Risk Calculator</strong>
+            <div class="filter-bar" style="margin:8px 0 6px; padding:8px;">
+              <label>Capital (₹)<input id="rcCap" type="number" value="500000" style="width:105px;" oninput="calcRisk()" /></label>
+              <label>Risk %<input id="rcRisk" type="number" value="1.0" step="0.25" style="width:68px;" oninput="calcRisk()" /></label>
+              <label>Entry ₹<input id="rcEntry" type="number" step="0.1" style="width:90px;" oninput="calcRisk()" /></label>
+              <label>Stop ₹<input id="rcStop" type="number" step="0.1" style="width:90px;" oninput="calcRisk()" /></label>
+            </div>
+            <div id="rcOutput" style="font-size:12.5px; font-weight:600; color:var(--primary);"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card" style="padding:12px 14px; margin-bottom:12px;">
+            <strong style="font-size:13.5px;">🌀 VCP & Stage Readout</strong>
+            <div id="mVcpReadout" style="font-size:12.5px; margin-top:8px;"></div>
+          </div>
+          <div class="card" style="padding:12px 14px; margin-bottom:12px;">
+            <strong style="font-size:13.5px;">✅ Stage 2 Trend Template (7 Checks)</strong>
+            <div id="mChecklist" style="margin-top:6px;"></div>
+          </div>
+          <div class="card" style="padding:12px 14px; margin-bottom:0;">
+            <strong style="font-size:13.5px;">🏭 Sector Peers (Top RS)</strong>
+            <div id="mPeers" style="margin-top:6px; font-size:12.5px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GENERIC FORM MODAL -->
+  <div id="formModal" class="modal-overlay" onclick="if(event.target===this) closeFormModal()">
+    <div class="modal-box" style="max-width:480px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 id="fmTitle" style="margin:0;">Modal</h3>
+        <button class="btn btn-sm" onclick="closeFormModal()">✕</button>
+      </div>
+      <div id="fmBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
